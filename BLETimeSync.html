@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mirror Clock - Bluetooth Control</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+    body { font-family: sans-serif; background:#111; color:#eee; text-align:center; padding:30px 16px; }
+    h2 { margin-bottom: 4px; }
+    p { color:#aaa; font-size:14px; }
+    section { margin:24px auto; max-width:420px; text-align:left; background:#1b1b1b; border-radius:12px; padding:16px 20px; }
+    section h3 { margin-top:0; color:#07E0AA; }
+    button { font-size:16px; padding:10px 16px; border-radius:8px; border:none; background:#07E0AA; color:#000; cursor:pointer; margin:4px; }
+    button:disabled { background:#555; color:#aaa; }
+    .grid { display:flex; flex-wrap:wrap; gap:6px; }
+    input[type=text], input[type=number] { font-size:16px; padding:8px; border-radius:6px; border:1px solid #444; background:#222; color:#eee; width:100%; box-sizing:border-box; margin:6px 0; }
+    #status { margin-top:20px; font-size:14px; white-space:pre-wrap; text-align:left; max-width:420px; margin-left:auto; margin-right:auto; }
+    #connectBtn { font-size:18px; padding:14px 24px; }
+</style>
+</head>
+<body>
+<h2>Mirror Clock Bluetooth Control</h2>
+<p>Connect once, then use any control below. Every setting normally reached via touch can be set here.</p>
+<button id="connectBtn">Connect to Clock</button>
+
+<section>
+    <h3>Time</h3>
+    <button id="syncTimeBtn" disabled>Sync Phone Time to Clock</button>
+</section>
+
+<section>
+    <h3>Screen / View</h3>
+    <div class="grid">
+        <button class="ctrl" data-cmd="VIEW:CLOCK" disabled>Clock</button>
+        <button class="ctrl" data-cmd="VIEW:SETTINGS" disabled>Settings</button>
+        <button class="ctrl" data-cmd="VIEW:SOLAR" disabled>Solar System</button>
+        <button class="ctrl" data-cmd="VIEW:GALAXY" disabled>Milky Way</button>
+        <button class="ctrl" data-cmd="VIEW:VIDEO" disabled>Hologram Video</button>
+    </div>
+</section>
+
+<section>
+    <h3>Color Theme (0-11)</h3>
+    <div class="grid" id="themeButtons"></div>
+</section>
+
+<section>
+    <h3>Hand Thickness</h3>
+    <div class="grid">
+        <button class="ctrl" data-cmd="THICK:0" disabled>Fine</button>
+        <button class="ctrl" data-cmd="THICK:1" disabled>Normal</button>
+        <button class="ctrl" data-cmd="THICK:2" disabled>Bold</button>
+        <button class="ctrl" data-cmd="THICK:3" disabled>Heavy</button>
+    </div>
+</section>
+
+<section>
+    <h3>Clock Size</h3>
+    <div class="grid">
+        <button class="ctrl" data-cmd="SIZE:0" disabled>Fit (85%)</button>
+        <button class="ctrl" data-cmd="SIZE:1" disabled>Large (76%)</button>
+        <button class="ctrl" data-cmd="SIZE:2" disabled>Medium (63%)</button>
+        <button class="ctrl" data-cmd="SIZE:3" disabled>Small (50%)</button>
+    </div>
+</section>
+
+<section>
+    <h3>Mirror Mode</h3>
+    <div class="grid">
+        <button class="ctrl" data-cmd="MIRROR:1" disabled>Mirror (Reverse)</button>
+        <button class="ctrl" data-cmd="MIRROR:0" disabled>Standard (Normal)</button>
+    </div>
+</section>
+
+<section>
+    <h3>Name / Label</h3>
+    <input type="text" id="nameInput" maxlength="31" placeholder="Clock name text">
+    <button id="setNameBtn" disabled>Set Name</button>
+    <div class="grid" style="margin-top:8px;">
+        <span style="align-self:center;">Format:</span>
+        <button class="ctrl" data-cmd="NAMEFMT:0" disabled>As-Is</button>
+        <button class="ctrl" data-cmd="NAMEFMT:1" disabled>UPPER</button>
+        <button class="ctrl" data-cmd="NAMEFMT:2" disabled>lower</button>
+        <button class="ctrl" data-cmd="NAMEFMT:3" disabled>Title</button>
+    </div>
+    <div class="grid" style="margin-top:8px;">
+        <span style="align-self:center;">Font Size:</span>
+        <button class="ctrl" data-cmd="NAMESIZE:0" disabled>Small</button>
+        <button class="ctrl" data-cmd="NAMESIZE:1" disabled>Medium</button>
+        <button class="ctrl" data-cmd="NAMESIZE:2" disabled>Large</button>
+    </div>
+    <div class="grid" id="nameColorButtons" style="margin-top:8px;"></div>
+</section>
+
+<section>
+    <h3>Brightness (0-255)</h3>
+    <input type="number" id="brightnessInput" min="0" max="255" value="220">
+    <button id="setBrightnessBtn" disabled>Set Brightness</button>
+</section>
+
+<section>
+    <h3>Wi-Fi</h3>
+    <input type="text" id="wifiSsid" placeholder="Network name (SSID)">
+    <input type="text" id="wifiPass" placeholder="Password">
+    <button id="setWifiBtn" disabled>Save &amp; Connect Wi-Fi</button>
+</section>
+
+<div id="status"></div>
+
+<script>
+// Must match the UUIDs defined in AnalogClock.cpp
+const SERVICE_UUID      = "12345678-1234-5678-1234-56789abc0001";
+const TIME_CHAR_UUID    = "12345678-1234-5678-1234-56789abc0002";
+const CONTROL_CHAR_UUID = "12345678-1234-5678-1234-56789abc0003";
+
+const THEME_NAMES = ["Classic Silver","Cyber Cyan","Gold/Amber","Emerald Green","Neon Purple",
+                      "Crimson Red","Sunset Orange","Deep Ocean","Rose Quartz","Stealth Mono",
+                      "Lime Glow","Midnight Blue"];
+const NAME_COLORS = ["Theme Match","White","Cyan","Gold","Green","Pink","Orange","Gray"];
+
+const statusEl = document.getElementById("status");
+const connectBtn = document.getElementById("connectBtn");
+const syncTimeBtn = document.getElementById("syncTimeBtn");
+const setNameBtn = document.getElementById("setNameBtn");
+const setBrightnessBtn = document.getElementById("setBrightnessBtn");
+
+let timeCharacteristic = null;
+let controlCharacteristic = null;
+
+function log(msg) {
+    statusEl.textContent += msg + "\n";
+}
+
+// Build theme + name-color buttons dynamically
+const themeContainer = document.getElementById("themeButtons");
+THEME_NAMES.forEach((name, i) => {
+    const b = document.createElement("button");
+    b.className = "ctrl";
+    b.textContent = name;
+    b.dataset.cmd = "THEME:" + i;
+    b.disabled = true;
+    themeContainer.appendChild(b);
+});
+
+const nameColorContainer = document.getElementById("nameColorButtons");
+NAME_COLORS.forEach((name, i) => {
+    const b = document.createElement("button");
+    b.className = "ctrl";
+    b.textContent = name;
+    b.dataset.cmd = "NAMECOLOR:" + i;
+    b.disabled = true;
+    nameColorContainer.appendChild(b);
+});
+
+async function sendControl(cmd) {
+    if (!controlCharacteristic) return;
+    log("Sending: " + cmd);
+    const encoder = new TextEncoder();
+    await controlCharacteristic.writeValue(encoder.encode(cmd));
+}
+
+connectBtn.addEventListener("click", async () => {
+    try {
+        if (location.protocol === "file:") {
+            throw new Error(
+                "This page was opened directly as a file (file://). Web Bluetooth only works on " +
+                "https:// or http://localhost pages. Host this file (e.g. python -m http.server, " +
+                "GitHub Pages, or your phone's local web server) and open it via http(s)://, not by " +
+                "double-clicking it."
+            );
+        }
+        if (!navigator.bluetooth) {
+            throw new Error("Web Bluetooth is not supported. Use Chrome on Android or desktop Chrome (not Safari/Firefox).");
+        }
+        log("Requesting Bluetooth device...");
+        const device = await navigator.bluetooth.requestDevice({
+            filters: [{ services: [SERVICE_UUID] }]
+        });
+        log("Connecting to GATT server...");
+        btDevice = device;
+        await connectGatt();
+
+        log("Connected! All controls are now active.");
+        document.querySelectorAll("button").forEach(b => b.disabled = false);
+        connectBtn.textContent = "Connected (auto-sync on)";
+        connectBtn.disabled = true;
+        await syncTime();
+        startAutoSync();
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+let btDevice = null;
+let syncTimer = null;
+
+async function syncTime() {
+    const now = new Date();
+    const payload = new Uint8Array([
+        (now.getFullYear() >> 8) & 0xFF, now.getFullYear() & 0xFF,
+        now.getMonth() + 1, now.getDate(),
+        now.getHours(), now.getMinutes(), now.getSeconds()
+    ]);
+    await timeCharacteristic.writeValue(payload);
+    log("Time synced: " + now.toLocaleTimeString());
+}
+
+async function connectGatt() {
+    const server = await btDevice.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    timeCharacteristic = await service.getCharacteristic(TIME_CHAR_UUID);
+    controlCharacteristic = await service.getCharacteristic(CONTROL_CHAR_UUID);
+}
+
+// Re-sync every 30 s and auto-reconnect if the link drops
+function startAutoSync() {
+    if (syncTimer) return;
+    syncTimer = setInterval(async () => {
+        try {
+            if (!btDevice.gatt.connected) {
+                log("Reconnecting...");
+                await connectGatt();
+            }
+            await syncTime();
+        } catch (err) {
+            log("Sync/reconnect failed, retrying: " + err.message);
+        }
+    }, 30000);
+}
+
+syncTimeBtn.addEventListener("click", async () => {
+    try {
+        const now = new Date();
+        const payload = new Uint8Array([
+            (now.getFullYear() >> 8) & 0xFF,
+            now.getFullYear() & 0xFF,
+            now.getMonth() + 1,
+            now.getDate(),
+            now.getHours(),
+            now.getMinutes(),
+            now.getSeconds()
+        ]);
+        await timeCharacteristic.writeValue(payload);
+        log("Time synced: " + now.toString());
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+setNameBtn.addEventListener("click", () => {
+    const text = document.getElementById("nameInput").value;
+    if (text.length > 0) sendControl("NAME:" + text);
+});
+
+document.getElementById("setWifiBtn").addEventListener("click", () => {
+    const ssid = document.getElementById("wifiSsid").value;
+    if (ssid.length > 0) sendControl("WIFI:" + ssid + "|" + document.getElementById("wifiPass").value);
+});
+
+setBrightnessBtn.addEventListener("click", () => {
+    const val = document.getElementById("brightnessInput").value;
+    sendControl("BRIGHTNESS:" + val);
+});
+
+document.addEventListener("click", (e) => {
+    if (e.target.classList.contains("ctrl") && e.target.dataset.cmd) {
+        sendControl(e.target.dataset.cmd);
+    }
+});
+</script>
+</body>
+</html>
