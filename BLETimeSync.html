@@ -36,7 +36,8 @@
         <button class="ctrl" data-cmd="VIEW:SOLAR" disabled>Solar System</button>
         <button class="ctrl" data-cmd="VIEW:GALAXY" disabled>Milky Way</button>
         <button class="ctrl" data-cmd="VIEW:VIDEO" disabled>Hologram Video</button>
-        <button class="ctrl" data-cmd="VIEW:HOLOCUBE" disabled>Holocube 2 (Wi-Fi, 450×600 / 30 fps)</button>
+        <button class="ctrl" data-cmd="VIEW:HOLOCUBE" disabled>Holocube 2 (Wi-Fi, 200×150 / 30 fps)</button>
+        <button class="ctrl" data-cmd="VIEW:HOLOCUBESD" disabled>Holocube 2 (SD card)</button>
     </div>
 </section>
 
@@ -109,11 +110,21 @@
 <section>
     <h3>Holocube 2 Video Server</h3>
     <p>Run the video server on your computer. The clock and computer must be on the same local network.
-       Bluetooth sends commands; Wi-Fi carries the video. Target: 30 fps; actual speed depends on the network and device.</p>
+       Bluetooth sends commands; Wi-Fi carries the video. Playback uses a centered 200×150 area at a target of 30 fps.</p>
     <input type="text" id="streamUrl" value="http://192.168.1.7:8765/holocube2.stream"
            placeholder="http://computer-ip:8765/holocube2.stream">
     <p>This address is sent when you press Holocube 2. Stop and start the video to change servers.
        Use a trusted local network: the video connection uses unencrypted HTTP.</p>
+</section>
+
+<section>
+    <h3>Holocube 2 SD Card</h3>
+    <p>Start the video server below and connect the clock to Wi-Fi. Save the video once,
+       then play it from the SD card without the server or Wi-Fi. Saving replaces the
+       previous SD copy only after the new download completes.</p>
+    <button id="checkSdBtn" disabled>Check SD Card</button>
+    <button id="saveSdBtn" disabled>Save Video to SD</button>
+    <p id="sdStatus">Connect to check SD status.</p>
 </section>
 
 <div id="status"></div>
@@ -123,6 +134,7 @@
 const SERVICE_UUID      = "12345678-1234-5678-1234-56789abc0001";
 const TIME_CHAR_UUID    = "12345678-1234-5678-1234-56789abc0002";
 const CONTROL_CHAR_UUID = "12345678-1234-5678-1234-56789abc0003";
+const SD_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0004";
 
 const THEME_NAMES = ["Classic Silver","Cyber Cyan","Gold/Amber","Emerald Green","Neon Purple",
                       "Crimson Red","Sunset Orange","Deep Ocean","Rose Quartz","Stealth Mono",
@@ -137,6 +149,7 @@ const setBrightnessBtn = document.getElementById("setBrightnessBtn");
 
 let timeCharacteristic = null;
 let controlCharacteristic = null;
+let sdStatusCharacteristic = null;
 
 function log(msg) {
     statusEl.textContent += msg + "\n";
@@ -193,6 +206,9 @@ connectBtn.addEventListener("click", async () => {
 
         log("Connected! All controls are now active.");
         document.querySelectorAll("button").forEach(b => b.disabled = false);
+        document.getElementById("checkSdBtn").disabled = !sdStatusCharacteristic;
+        document.getElementById("saveSdBtn").disabled = !sdStatusCharacteristic;
+        document.querySelector('[data-cmd="VIEW:HOLOCUBESD"]').disabled = !sdStatusCharacteristic;
         connectBtn.textContent = "Connected (auto-sync on)";
         connectBtn.disabled = true;
         await syncTime();
@@ -221,6 +237,18 @@ async function connectGatt() {
     const service = await server.getPrimaryService(SERVICE_UUID);
     timeCharacteristic = await service.getCharacteristic(TIME_CHAR_UUID);
     controlCharacteristic = await service.getCharacteristic(CONTROL_CHAR_UUID);
+    try {
+        sdStatusCharacteristic = await service.getCharacteristic(SD_STATUS_CHAR_UUID);
+        await refreshSdStatus();
+    } catch (err) {
+        sdStatusCharacteristic = null;
+        document.getElementById("sdStatus").textContent = "SD controls require updated clock firmware.";
+    }
+}
+
+async function refreshSdStatus() {
+    const value = await sdStatusCharacteristic.readValue();
+    document.getElementById("sdStatus").textContent = new TextDecoder().decode(value);
 }
 
 // Re-sync every 30 s and auto-reconnect if the link drops
@@ -233,6 +261,7 @@ function startAutoSync() {
                 await connectGatt();
             }
             await syncTime();
+            if (sdStatusCharacteristic) await refreshSdStatus();
         } catch (err) {
             log("Sync/reconnect failed, retrying: " + err.message);
         }
@@ -273,16 +302,46 @@ setBrightnessBtn.addEventListener("click", () => {
     sendControl("BRIGHTNESS:" + val);
 });
 
+document.getElementById("checkSdBtn").addEventListener("click", async () => {
+    try {
+        await sendControl("SD:CHECK");
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+function getStreamUrl() {
+    const url = new URL(document.getElementById("streamUrl").value.trim());
+    if (url.protocol !== "http:" || url.username || url.password ||
+        new TextEncoder().encode(url.href).length >= 160) {
+        throw new Error("Use a local HTTP stream URL shorter than 160 bytes, without credentials.");
+    }
+    return url.href;
+}
+
+document.getElementById("saveSdBtn").addEventListener("click", async () => {
+    try {
+        await sendControl("STREAMURL:" + getStreamUrl());
+        await sendControl("SD:DOWNLOAD");
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+setInterval(async () => {
+    if (!btDevice || !btDevice.gatt.connected || !sdStatusCharacteristic) return;
+    try {
+        await refreshSdStatus();
+    } catch (err) {
+        document.getElementById("sdStatus").textContent = "Status unavailable: " + err.message;
+    }
+}, 3000);
+
 document.addEventListener("click", async (e) => {
     if (e.target.classList.contains("ctrl") && e.target.dataset.cmd) {
         try {
             if (e.target.dataset.cmd === "VIEW:HOLOCUBE") {
-                const url = new URL(document.getElementById("streamUrl").value.trim());
-                if (url.protocol !== "http:" || url.username || url.password ||
-                    new TextEncoder().encode(url.href).length >= 160) {
-                    throw new Error("Use a local HTTP stream URL shorter than 160 bytes, without credentials.");
-                }
-                await sendControl("STREAMURL:" + url.href);
+                await sendControl("STREAMURL:" + getStreamUrl());
             }
             await sendControl(e.target.dataset.cmd);
         } catch (err) {
