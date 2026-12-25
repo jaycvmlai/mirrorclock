@@ -36,7 +36,6 @@
         <button class="ctrl" data-cmd="VIEW:SOLAR" disabled>Solar System</button>
         <button class="ctrl" data-cmd="VIEW:GALAXY" disabled>Milky Way</button>
         <button class="ctrl" data-cmd="VIEW:VIDEO" disabled>Hologram Video</button>
-        <button class="ctrl" data-cmd="VIEW:HOLOCUBE" disabled>Holocube 2 (Wi-Fi, 200×150 / 30 fps)</button>
         <button class="ctrl" data-cmd="VIEW:HOLOCUBESD" disabled>Holocube 2 (SD card)</button>
     </div>
 </section>
@@ -108,23 +107,23 @@
 </section>
 
 <section>
-    <h3>Holocube 2 Video Server</h3>
-    <p>Run the video server on your computer. The clock and computer must be on the same local network.
-       Bluetooth sends commands; Wi-Fi carries the video. Playback uses a centered 200×150 area at a target of 30 fps.</p>
-    <input type="text" id="streamUrl" value="http://192.168.1.7:8765/holocube2.stream"
-           placeholder="http://computer-ip:8765/holocube2.stream">
-    <p>This address is sent when you press Holocube 2. Stop and start the video to change servers.
-       Use a trusted local network: the video connection uses unencrypted HTTP.</p>
-</section>
-
-<section>
     <h3>Holocube 2 SD Card</h3>
-    <p>Start the video server below and connect the clock to Wi-Fi. Save the video once,
-       then play it from the SD card without the server or Wi-Fi. Saving replaces the
-       previous SD copy only after the new download completes.</p>
+    <p>Run the video server on your computer and connect the clock to Wi-Fi on the same
+       network. Save the video once, then play it from the SD card without the server or
+       Wi-Fi. While saving, the clock screen shows progress and other views appear after it
+       finishes; Bluetooth stays connected.
+       The SD copy is encoded at 450×338 and 30 fps (a playback target). The converter trims
+       shared near-black margins and preserves the remaining aspect ratio. Saving replaces
+       the previous SD copy only after the new download completes.</p>
+    <input type="text" id="sdStreamUrl" value="http://192.168.1.7:8765/holocube2-full.stream"
+           placeholder="http://computer-ip:8765/holocube2-full.stream">
     <button id="checkSdBtn" disabled>Check SD Card</button>
     <button id="saveSdBtn" disabled>Save Video to SD</button>
     <p id="sdStatus">Connect to check SD status.</p>
+    <p>Generate the full-resolution stream with
+       <code>python examples\AnalogClock\stream_holocube2.py --convert-full --convert-only</code>,
+       then run the server with <code>python examples\AnalogClock\stream_holocube2.py</code>.
+       Use a trusted local network: the download uses unencrypted HTTP.</p>
 </section>
 
 <div id="status"></div>
@@ -150,6 +149,14 @@ const setBrightnessBtn = document.getElementById("setBrightnessBtn");
 let timeCharacteristic = null;
 let controlCharacteristic = null;
 let sdStatusCharacteristic = null;
+
+// Web Bluetooth rejects overlapping GATT operations, so run them one at a time.
+let gattQueue = Promise.resolve();
+function queueGatt(operation) {
+    const result = gattQueue.then(operation);
+    gattQueue = result.catch(() => {});
+    return result;
+}
 
 function log(msg) {
     statusEl.textContent += msg + "\n";
@@ -180,7 +187,7 @@ async function sendControl(cmd) {
     if (!controlCharacteristic) return;
     log("Sending: " + cmd);
     const encoder = new TextEncoder();
-    await controlCharacteristic.writeValue(encoder.encode(cmd));
+    await queueGatt(() => controlCharacteristic.writeValue(encoder.encode(cmd)));
 }
 
 connectBtn.addEventListener("click", async () => {
@@ -228,7 +235,7 @@ async function syncTime() {
         now.getMonth() + 1, now.getDate(),
         now.getHours(), now.getMinutes(), now.getSeconds()
     ]);
-    await timeCharacteristic.writeValue(payload);
+    await queueGatt(() => timeCharacteristic.writeValue(payload));
     log("Time synced: " + now.toLocaleTimeString());
 }
 
@@ -247,7 +254,7 @@ async function connectGatt() {
 }
 
 async function refreshSdStatus() {
-    const value = await sdStatusCharacteristic.readValue();
+    const value = await queueGatt(() => sdStatusCharacteristic.readValue());
     document.getElementById("sdStatus").textContent = new TextDecoder().decode(value);
 }
 
@@ -280,7 +287,7 @@ syncTimeBtn.addEventListener("click", async () => {
             now.getMinutes(),
             now.getSeconds()
         ]);
-        await timeCharacteristic.writeValue(payload);
+        await queueGatt(() => timeCharacteristic.writeValue(payload));
         log("Time synced: " + now.toString());
     } catch (err) {
         log("Error: " + err.message);
@@ -311,7 +318,7 @@ document.getElementById("checkSdBtn").addEventListener("click", async () => {
 });
 
 function getStreamUrl() {
-    const url = new URL(document.getElementById("streamUrl").value.trim());
+    const url = new URL(document.getElementById("sdStreamUrl").value.trim());
     if (url.protocol !== "http:" || url.username || url.password ||
         new TextEncoder().encode(url.href).length >= 160) {
         throw new Error("Use a local HTTP stream URL shorter than 160 bytes, without credentials.");
@@ -321,7 +328,7 @@ function getStreamUrl() {
 
 document.getElementById("saveSdBtn").addEventListener("click", async () => {
     try {
-        await sendControl("STREAMURL:" + getStreamUrl());
+        await sendControl("SDURL:" + getStreamUrl());
         await sendControl("SD:DOWNLOAD");
     } catch (err) {
         log("Error: " + err.message);
@@ -340,9 +347,6 @@ setInterval(async () => {
 document.addEventListener("click", async (e) => {
     if (e.target.classList.contains("ctrl") && e.target.dataset.cmd) {
         try {
-            if (e.target.dataset.cmd === "VIEW:HOLOCUBE") {
-                await sendControl("STREAMURL:" + getStreamUrl());
-            }
             await sendControl(e.target.dataset.cmd);
         } catch (err) {
             log("Error: " + err.message);
