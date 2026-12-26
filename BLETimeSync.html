@@ -47,8 +47,9 @@
 
 <section>
     <h3>Matrix Digital Clock</h3>
-    <p>Neon HH:MM::SS over rain. All six digits count 0-9 in the first half of each
-       new second, then settle to the time. Swipe left from plain rain to open it;
+    <p>Neon HH:MM::SS:::s over rain. HH:MM::SS stays steady; only the extra trailing
+       digit counts 0-9 every second (one step per 100 ms).
+       Swipe left from plain rain to open it;
        tap or swipe right/up to return to the analog clock.</p>
     <label for="matrixX">Horizontal position (0 = left, 100 = right)</label>
     <input type="range" id="matrixX" min="0" max="100" value="50">
@@ -58,10 +59,15 @@
     <br><label for="matrixColor">Digit colour</label>
     <input type="color" id="matrixColor" value="#00ffff">
     <button id="setMatrixColorBtn" disabled>Set Colour</button>
+    <br><label for="matrixRainColor">Matrix rain colour (both rain modes)</label>
+    <input type="color" id="matrixRainColor" value="#00ff00">
+    <button id="setMatrixRainColorBtn" disabled>Set Rain Colour</button>
     <p>Position keeps the entire panel on screen. Colour also applies to its border
-       and temperature text. These settings last until the clock restarts.
+       and temperature text. Rain colour is independent of digit colour.
+       These settings last until the clock restarts.
        Choose Standard mode for direct viewing or Mirror mode for a reflection.</p>
     <h3>Local Outdoor Temperature</h3>
+    <p>Temperature and status details use twice the original text size on the clock.</p>
     <p>Optional: enabling weather asks for phone location permission and sends
        approximate coordinates (rounded to 2 decimal places) to Open-Meteo.
        The phone fetches outdoor temperature now and every 2 minutes, then sends
@@ -367,6 +373,15 @@ document.getElementById("setMatrixPositionBtn").addEventListener("click", async 
 document.getElementById("setMatrixColorBtn").addEventListener("click", async () => {
     try {
         await sendControl("MATRIXCOLOR:" + document.getElementById("matrixColor").value.slice(1));
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+document.getElementById("setMatrixRainColorBtn").addEventListener("click", async () => {
+    try {
+        await sendControl("MATRIXRAINCOLOR:" +
+            document.getElementById("matrixRainColor").value.slice(1));
     } catch (err) {
         log("Error: " + err.message);
     }
