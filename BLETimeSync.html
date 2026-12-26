@@ -21,15 +21,16 @@
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
-<p>Controls v2026.12.26.3 - Rainbow Rain + Clock Borders</p>
+<p>Controls v2026.12.26.4 - Matrix Timer + Rainbow Rain + Clock Borders</p>
 <p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
-   <a href="#matrixBorderSettings">Clock border</a></p>
+   <a href="#matrixBorderSettings">Clock border</a> |
+   <a href="#matrixTimerSettings">Timer / Flash</a></p>
 <p>Connect once, then use any control below. Every setting normally reached via touch can be set here.</p>
 <button id="connectBtn">Connect to Clock</button>
 
 <section>
     <h3 id="matrixRainSettings">Matrix Rain Colour / Effect</h3>
-    <p>Works in both Matrix rain modes. Connect, select a Matrix view, then choose
+    <p>Works in all three Matrix rain modes. Connect, select a Matrix view, then choose
        animated Rainbow Rain or a solid colour. Setting a colour turns rainbow off.</p>
     <div class="grid">
         <button class="ctrl" data-cmd="MATRIXRAIN:RAINBOW" disabled>Rainbow Rain</button>
@@ -56,6 +57,7 @@
         <button class="ctrl" data-cmd="VIEW:HOLOCUBESD" disabled>Holocube 2 (SD card)</button>
         <button class="ctrl" data-cmd="VIEW:MATRIX" disabled>Matrix Rain (full screen)</button>
         <button class="ctrl" data-cmd="VIEW:MATRIXCLOCK" disabled>Matrix Digital Clock</button>
+        <button class="ctrl timerControl" data-cmd="VIEW:MATRIXTIMER" disabled>Matrix Stopwatch / Timer</button>
     </div>
     <p>Matrix Rain requires updated clock firmware. It is generated on the clock
        and does not need Wi-Fi or an SD card.
@@ -110,8 +112,47 @@
     </select>
     <button id="setMatrixBorderBtn" disabled>Apply Border</button>
     <button class="ctrl" data-cmd="MATRIXBORDERCOLOR:MATCH" disabled>Match Digit Colour</button>
-    <p>Changes only the Matrix digital clock panel. Double uses two thinner strokes
+    <p>Applies to both the digital clock and timer panels. Double uses two thinner strokes
        with a 2-pixel gap. Border settings reset when the board restarts.</p>
+</section>
+
+<section>
+    <h3 id="matrixTimerSettings">Matrix Stopwatch / Target Timer</h3>
+    <p>A separate rain view with the same position, digit colour, borders, solid/rainbow
+       rain and large temperature details. Swipe left from the digital clock to open it.
+       The timer continues if you switch views or disconnect Bluetooth, but resets on reboot.</p>
+    <label for="matrixTimerMode">Display</label>
+    <select id="matrixTimerMode">
+        <option value="DOWN" selected>Countdown to zero</option>
+        <option value="UP">Stopwatch up to the target</option>
+    </select>
+    <label for="matrixTimerHours">Target hours (0-99)</label>
+    <input type="number" id="matrixTimerHours" min="0" max="99" step="1" value="0">
+    <label for="matrixTimerMinutes">Target minutes (0-59)</label>
+    <input type="number" id="matrixTimerMinutes" min="0" max="59" step="1" value="1">
+    <label for="matrixTimerSeconds">Target seconds (0-59)</label>
+    <input type="number" id="matrixTimerSeconds" min="0" max="59" step="1" value="0">
+    <button id="setMatrixTimerBtn" class="timerControl" disabled>Set Target (stops &amp; resets)</button>
+    <div class="grid">
+        <button class="ctrl timerControl" data-cmd="TIMER:START" disabled>Start / Resume</button>
+        <button class="ctrl timerControl" data-cmd="TIMER:PAUSE" disabled>Pause</button>
+        <button class="ctrl timerControl" data-cmd="TIMER:RESET" disabled>Reset</button>
+        <button class="ctrl timerControl" data-cmd="TIMER:DISMISS" disabled>Dismiss Flash</button>
+    </div>
+    <p id="timerStatus">Connect to read timer status.</p>
+    <h3>Completion Flash</h3>
+    <p><strong>Flashing light warning:</strong> full-screen bright flashes may cause
+       discomfort or trigger symptoms in photosensitive people, even at slow rates.
+       Do not use this feature if you or anyone nearby is sensitive to flashing light.
+       The flash alternates colour/black, stops after 10 seconds, and can be dismissed
+       immediately by tapping the display or pressing Dismiss Flash.</p>
+    <label for="matrixFlashColor">Flash colour</label>
+    <input type="color" id="matrixFlashColor" value="#ffffff">
+    <br><label for="matrixFlashFrequency">Flash rate (0.1-1 Hz)</label>
+    <input type="number" id="matrixFlashFrequency" min="0.1" max="1" step="0.1" value="0.5">
+    <button id="setMatrixFlashBtn" class="timerControl" disabled>Set Flash Colour / Rate</button>
+    <p>Default: white at 0.5 Hz. One colour/black cycle is one flash.
+       Faster than 1 Hz is not supported. Normal brightness returns after dismissal.</p>
 </section>
 
 <section>
@@ -208,6 +249,7 @@ const SERVICE_UUID      = "12345678-1234-5678-1234-56789abc0001";
 const TIME_CHAR_UUID    = "12345678-1234-5678-1234-56789abc0002";
 const CONTROL_CHAR_UUID = "12345678-1234-5678-1234-56789abc0003";
 const SD_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0004";
+const TIMER_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0005";
 
 const THEME_NAMES = ["Classic Silver","Cyber Cyan","Gold/Amber","Emerald Green","Neon Purple",
                       "Crimson Red","Sunset Orange","Deep Ocean","Rose Quartz","Stealth Mono",
@@ -223,6 +265,7 @@ const setBrightnessBtn = document.getElementById("setBrightnessBtn");
 let timeCharacteristic = null;
 let controlCharacteristic = null;
 let sdStatusCharacteristic = null;
+let timerStatusCharacteristic = null;
 
 // Web Bluetooth rejects overlapping GATT operations, so run them one at a time.
 let gattQueue = Promise.resolve();
@@ -289,6 +332,7 @@ connectBtn.addEventListener("click", async () => {
 
         log("Connected! All controls are now active.");
         document.querySelectorAll("button").forEach(b => b.disabled = false);
+        document.querySelectorAll(".timerControl").forEach(b => b.disabled = !timerStatusCharacteristic);
         document.getElementById("stopWeatherBtn").disabled = !weatherTimer;
         document.getElementById("checkSdBtn").disabled = !sdStatusCharacteristic;
         document.getElementById("saveSdBtn").disabled = !sdStatusCharacteristic;
@@ -442,6 +486,44 @@ document.getElementById("setMatrixBorderBtn").addEventListener("click", async ()
     }
 });
 
+document.getElementById("setMatrixTimerBtn").addEventListener("click", async () => {
+    try {
+        const parts = ["matrixTimerHours", "matrixTimerMinutes", "matrixTimerSeconds"].map(id => {
+            const value = document.getElementById(id).value;
+            if (value.trim() === "") throw new Error("Fill in all timer duration fields.");
+            return Number(value);
+        });
+        if (parts.some((value, i) => !Number.isInteger(value) || value < 0 || value > (i === 0 ? 99 : 59))) {
+            throw new Error("Timer hours must be 0-99; minutes and seconds must be 0-59.");
+        }
+        const duration = parts[0] * 3600 + parts[1] * 60 + parts[2];
+        if (duration === 0) throw new Error("Timer target must be at least one second.");
+        const mode = document.getElementById("matrixTimerMode").value;
+        if (!["UP", "DOWN"].includes(mode)) throw new Error("Choose a valid timer display mode.");
+        await sendControl("TIMERMODE:" + mode);
+        await sendControl("TIMERSET:" + duration);
+        if (timerStatusCharacteristic) await refreshTimerStatus();
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+document.getElementById("setMatrixFlashBtn").addEventListener("click", async () => {
+    try {
+        const color = document.getElementById("matrixFlashColor").value;
+        const frequency = Number(document.getElementById("matrixFlashFrequency").value);
+        if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error("Choose a valid flash colour.");
+        if (!Number.isFinite(frequency) || frequency < 0.1 || frequency > 1) {
+            throw new Error("Flash rate must be between 0.1 and 1 Hz.");
+        }
+        await sendControl("TIMERFLASHCOLOR:" + color.slice(1));
+        await sendControl("TIMERFLASHMS:" + Math.round(1000 / frequency));
+        log("Completion flash configured. Flashing light warning: avoid use around photosensitive people.");
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
 async function syncTime() {
     const now = new Date();
     const payload = new Uint8Array([
@@ -465,6 +547,18 @@ async function connectGatt() {
         sdStatusCharacteristic = null;
         document.getElementById("sdStatus").textContent = "SD controls require updated clock firmware.";
     }
+    try {
+        timerStatusCharacteristic = await service.getCharacteristic(TIMER_STATUS_CHAR_UUID);
+        await refreshTimerStatus();
+    } catch (err) {
+        timerStatusCharacteristic = null;
+        document.getElementById("timerStatus").textContent = "Timer controls require updated firmware: " + err.message;
+    }
+}
+
+async function refreshTimerStatus() {
+    const value = await queueGatt(() => timerStatusCharacteristic.readValue());
+    document.getElementById("timerStatus").textContent = new TextDecoder().decode(value);
 }
 
 async function refreshSdStatus() {
@@ -551,11 +645,16 @@ document.getElementById("saveSdBtn").addEventListener("click", async () => {
 });
 
 setInterval(async () => {
-    if (!btDevice || !btDevice.gatt.connected || !sdStatusCharacteristic) return;
+    if (!btDevice || !btDevice.gatt.connected) return;
     try {
-        await refreshSdStatus();
+        if (sdStatusCharacteristic) await refreshSdStatus();
     } catch (err) {
         document.getElementById("sdStatus").textContent = "Status unavailable: " + err.message;
+    }
+    try {
+        if (timerStatusCharacteristic) await refreshTimerStatus();
+    } catch (err) {
+        document.getElementById("timerStatus").textContent = "Timer status unavailable: " + err.message;
     }
 }, 3000);
 
@@ -563,6 +662,9 @@ document.addEventListener("click", async (e) => {
     if (e.target.classList.contains("ctrl") && e.target.dataset.cmd) {
         try {
             await sendControl(e.target.dataset.cmd);
+            if (e.target.dataset.cmd.startsWith("TIMER:") && timerStatusCharacteristic) {
+                await refreshTimerStatus();
+            }
         } catch (err) {
             log("Error: " + err.message);
         }
