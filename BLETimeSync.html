@@ -17,12 +17,11 @@
     select { font-size:16px; padding:8px; border-radius:6px; border:1px solid #444; background:#222; color:#eee; width:100%; margin:6px 0; }
     #status { margin-top:20px; font-size:14px; white-space:pre-wrap; text-align:left; max-width:420px; margin-left:auto; margin-right:auto; }
     #connectBtn { font-size:18px; padding:14px 24px; }
-    button[aria-pressed="true"] { outline:2px solid #78d6c6; background:#245348; }
 </style>
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
-<p>Controls v2026.12.26.7 - Saved Device Settings + Wi-Fi Weather Status</p>
+<p>Controls v2026.12.26.6 - Natural Flamingo Love + Colourful Rain</p>
 <p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
    <a href="#matrixBorderSettings">Clock border</a> |
    <a href="#matrixTimerSettings">Timer / Flash</a> |
@@ -30,8 +29,6 @@
    <a href="#flamingoSettings">Flamingo Rain</a></p>
 <p>Connect once, then use any control below. Every setting normally reached via touch can be set here.</p>
 <button id="connectBtn">Connect to Clock</button>
-<button id="readSettingsBtn" disabled>Read Device Settings</button>
-<p id="deviceSettingsStatus">Connect to restore saved device settings.</p>
 
 <section>
     <h3 id="matrixRainSettings">Matrix Rain Colour / Effect</h3>
@@ -79,7 +76,7 @@
        Their chests meet and their curved necks form the heart: 3 seconds walking,
        then a 6-second hold. Soft colourful raindrops fall into the water with
        splash ripples, behind the birds. Rain is off initially and is independent
-       of Matrix rain. Settings are saved on the board and restored after restart.</p>
+       of Matrix rain; your choice stays active until changed or the board restarts.</p>
     <div class="grid">
         <button class="ctrl" data-cmd="FLAMINGORAIN:1" disabled>Flamingo Rain On</button>
         <button class="ctrl" data-cmd="FLAMINGORAIN:0" disabled>Flamingo Rain Off</button>
@@ -103,7 +100,7 @@
     <p>Position keeps the entire panel on screen. Digit colour also applies to the
        temperature text and to the border until a custom border colour is set.
        Rain colour is independent of digit colour.
-       These settings are saved on the board and restored after restart.
+       These settings last until the clock restarts.
        Choose Standard mode for direct viewing or Mirror mode for a reflection.</p>
     <h3>Local Outdoor Temperature</h3>
     <p>Temperature and status details use twice the original text size on the clock.</p>
@@ -137,7 +134,7 @@
     <button id="setMatrixBorderBtn" disabled>Apply Border</button>
     <button class="ctrl" data-cmd="MATRIXBORDERCOLOR:MATCH" disabled>Match Digit Colour</button>
     <p>Applies to both the digital clock and timer panels. Double uses two thinner strokes
-       with a 2-pixel gap. Border settings are saved on the board.</p>
+       with a 2-pixel gap. Border settings reset when the board restarts.</p>
 </section>
 
 <section>
@@ -145,8 +142,7 @@
     <p>A separate rain view with the same position, digit colour, borders, solid/rainbow
        rain and large temperature details. It also uses HH:MM::SS:ss with half-size
        sub-second digits. Swipe left from the digital clock to open it.
-       The timer continues if you switch views or disconnect Bluetooth. Target, mode,
-       and flash settings are saved; after reboot the timer is stopped at its target.</p>
+       The timer continues if you switch views or disconnect Bluetooth, but resets on reboot.</p>
     <label for="matrixTimerMode">Display</label>
     <select id="matrixTimerMode">
         <option value="DOWN" selected>Countdown to zero</option>
@@ -243,9 +239,8 @@
 <section>
     <h3>Wi-Fi</h3>
     <input type="text" id="wifiSsid" placeholder="Network name (SSID)">
-    <input type="password" id="wifiPass" autocomplete="new-password" placeholder="Password (never read back)">
+    <input type="text" id="wifiPass" placeholder="Password">
     <button id="setWifiBtn" disabled>Save &amp; Connect Wi-Fi</button>
-    <p id="savedNetworkSettings">Connect to read saved Wi-Fi and board weather settings.</p>
 </section>
 
 <section>
@@ -298,8 +293,6 @@ const CONTROL_CHAR_UUID = "12345678-1234-5678-1234-56789abc0003";
 const SD_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0004";
 const TIMER_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0005";
 const NETWORK_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0006";
-const SETTINGS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0007";
-const NETWORK_SETTINGS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0008";
 
 const THEME_NAMES = ["Classic Silver","Cyber Cyan","Gold/Amber","Emerald Green","Neon Purple",
                       "Crimson Red","Sunset Orange","Deep Ocean","Rose Quartz","Stealth Mono",
@@ -317,9 +310,6 @@ let controlCharacteristic = null;
 let sdStatusCharacteristic = null;
 let timerStatusCharacteristic = null;
 let networkStatusCharacteristic = null;
-let settingsCharacteristic = null;
-let networkSettingsCharacteristic = null;
-const lastSettingsInputs = new Map();
 
 // Web Bluetooth rejects overlapping GATT operations, so run them one at a time.
 let gattQueue = Promise.resolve();
@@ -358,7 +348,7 @@ async function sendControl(cmd) {
     if (!controlCharacteristic || !btDevice || !btDevice.gatt.connected) {
         throw new Error("Connect to the clock before sending controls.");
     }
-    log("Sending: " + (cmd.startsWith("WIFI:") ? "WIFI:[credentials hidden]" : cmd));
+    log("Sending: " + cmd);
     const encoder = new TextEncoder();
     await queueGatt(() => controlCharacteristic.writeValue(encoder.encode(cmd)));
 }
@@ -388,7 +378,6 @@ connectBtn.addEventListener("click", async () => {
         document.querySelectorAll("button").forEach(b => b.disabled = false);
         document.querySelectorAll(".timerControl").forEach(b => b.disabled = !timerStatusCharacteristic);
         document.querySelectorAll(".networkControl").forEach(b => b.disabled = !networkStatusCharacteristic);
-        document.getElementById("readSettingsBtn").disabled = !settingsCharacteristic;
         document.getElementById("stopWeatherBtn").disabled = !weatherTimer;
         document.getElementById("checkSdBtn").disabled = !sdStatusCharacteristic;
         document.getElementById("saveSdBtn").disabled = !sdStatusCharacteristic;
@@ -667,94 +656,7 @@ async function connectGatt() {
         networkStatusCharacteristic = null;
         document.getElementById("networkStatus").textContent = "Board network controls require updated firmware: " + err.message;
     }
-    try {
-        settingsCharacteristic = await service.getCharacteristic(SETTINGS_CHAR_UUID);
-        networkSettingsCharacteristic = await service.getCharacteristic(NETWORK_SETTINGS_CHAR_UUID);
-        await refreshDeviceSettings(true);
-    } catch (err) {
-        settingsCharacteristic = networkSettingsCharacteristic = null;
-        document.getElementById("deviceSettingsStatus").textContent =
-            "Device settings readback unavailable: " + err.message;
-    }
 }
-
-function rgb565Hex(value) {
-    const red = Math.round(((value >> 11) & 31) * 255 / 31);
-    const green = Math.round(((value >> 5) & 63) * 255 / 63);
-    const blue = Math.round((value & 31) * 255 / 31);
-    return "#" + ((red << 16) | (green << 8) | blue).toString(16).padStart(6, "0");
-}
-
-async function readSettingsValue(characteristic) {
-    const value = await queueGatt(() => characteristic.readValue());
-    const settings = JSON.parse(new TextDecoder().decode(value));
-    if (!settings || settings.error) throw new Error(settings?.error || "Invalid device settings response");
-    return settings;
-}
-
-function setActiveControls(prefix, command) {
-    document.querySelectorAll("button[data-cmd]").forEach(button => {
-        if (button.dataset.cmd.startsWith(prefix)) {
-            button.setAttribute("aria-pressed", String(button.dataset.cmd === command));
-        }
-    });
-}
-
-async function refreshDeviceSettings(restoreInputs = false) {
-    const s = await readSettingsValue(settingsCharacteristic);
-    const n = await readSettingsValue(networkSettingsCharacteristic);
-    if (!Array.isArray(s.g) || s.g.length !== 10 || !Array.isArray(s.m) || s.m.length !== 10 ||
-        !Array.isArray(s.t) || s.t.length !== 4 || !Array.isArray(n.n) || n.n.length !== 6 ||
-        ![...s.g, ...s.m, ...s.t, ...n.n].every(Number.isFinite) ||
-        typeof s.name !== "string" || typeof s.save !== "string" || typeof n.s !== "string" ||
-        typeof n.u !== "string" || typeof n.saved !== "boolean") {
-        throw new Error("Invalid device settings response");
-    }
-    document.getElementById("deviceSettingsStatus").textContent = s.save;
-    document.getElementById("savedNetworkSettings").textContent =
-        (n.saved ? "Network settings saved. " : "Network settings not fully saved. ") +
-        "Wi-Fi: " + (n.s || "not configured") + "; Board weather: " + (n.n[5] ? "enabled" : "off") +
-        "; " + (n.n[3] ? "Location: " + n.n[0] / 100 + ", " + n.n[1] / 100 : "location not configured") +
-        "; " + (n.n[4] ? "UTC offset: " + n.n[2] + " seconds" : "time zone not configured");
-    const views = ["CLOCK", "SETTINGS", "SOLAR", "GALAXY", "VIDEO", "HOLOCUBESD",
-                   "MATRIX", "MATRIXCLOCK", "MATRIXTIMER", "FLAMINGOS"];
-    for (const [prefix, value] of [
-        ["THEME:", s.g[0]], ["THICK:", s.g[1]], ["SIZE:", s.g[2]], ["MIRROR:", s.g[3]],
-        ["NAMEFMT:", s.g[4]], ["NAMESIZE:", [1, 2, 4].indexOf(s.g[5])],
-        ["NAMECOLOR:", s.g[6]], ["VIEW:", views[s.g[8]]],
-        ["FLAMINGORAIN:", s.g[9]], ["MATRIXRAIN:", s.m[5] ? "RAINBOW" : "SOLID"],
-        ["MATRIXBORDERCOLOR:", s.m[7] ? "" : "MATCH"]
-    ]) setActiveControls(prefix, prefix + value);
-    const duration = Math.floor(s.t[0] / 1000);
-    const fields = {
-        nameInput: s.name, brightnessInput: s.g[7], matrixX: s.m[0], matrixY: s.m[1],
-        matrixColor: rgb565Hex(s.m[2]),
-        matrixRainColor: "#" + s.m[3].toString(16).padStart(6, "0"),
-        matrixBorderColor: rgb565Hex(s.m[7] ? s.m[6] : s.m[2]),
-        matrixBorderThickness: s.m[8],
-        matrixBorderStyle: ["NONE", "ROUNDED", "SOLID", "DASHED", "DOUBLE"][s.m[9]],
-        matrixTimerMode: s.t[1] ? "UP" : "DOWN",
-        matrixTimerHours: Math.floor(duration / 3600), matrixTimerMinutes: Math.floor(duration / 60) % 60,
-        matrixTimerSeconds: duration % 60, matrixFlashColor: rgb565Hex(s.t[2]),
-        matrixFlashFrequency: 1000 / s.t[3], wifiSsid: n.s, sdStreamUrl: n.u
-    };
-    for (const [id, value] of Object.entries(fields)) {
-        const input = document.getElementById(id);
-        if (restoreInputs || (lastSettingsInputs.has(id) && input.value === lastSettingsInputs.get(id))) {
-            input.value = String(value);
-            lastSettingsInputs.set(id, input.value);
-        }
-    }
-    if (restoreInputs) document.getElementById("wifiPass").value = "";
-}
-
-document.getElementById("readSettingsBtn").addEventListener("click", async () => {
-    try {
-        await refreshDeviceSettings(true);
-    } catch (err) {
-        document.getElementById("deviceSettingsStatus").textContent = "Settings unavailable: " + err.message;
-    }
-});
 
 async function refreshNetworkStatus() {
     const value = await queueGatt(() => networkStatusCharacteristic.readValue());
@@ -813,19 +715,9 @@ setNameBtn.addEventListener("click", () => {
     if (text.length > 0) sendControl("NAME:" + text);
 });
 
-document.getElementById("setWifiBtn").addEventListener("click", async () => {
-    try {
-        const ssid = document.getElementById("wifiSsid").value;
-        const password = document.getElementById("wifiPass").value;
-        if (!ssid || ssid.includes("|") || new TextEncoder().encode(ssid).length > 32 ||
-            new TextEncoder().encode(password).length > 63) {
-            throw new Error("Use an SSID of 1-32 bytes without |, and a password of at most 63 bytes.");
-        }
-        await sendControl("WIFI:" + ssid + "|" + password);
-        if (networkSettingsCharacteristic) await refreshDeviceSettings(false);
-    } catch (err) {
-        log("Wi-Fi setup failed: " + err.message);
-    }
+document.getElementById("setWifiBtn").addEventListener("click", () => {
+    const ssid = document.getElementById("wifiSsid").value;
+    if (ssid.length > 0) sendControl("WIFI:" + ssid + "|" + document.getElementById("wifiPass").value);
 });
 
 setBrightnessBtn.addEventListener("click", () => {
@@ -875,11 +767,6 @@ setInterval(async () => {
         if (networkStatusCharacteristic) await refreshNetworkStatus();
     } catch (err) {
         document.getElementById("networkStatus").textContent = "Network status unavailable: " + err.message;
-    }
-    try {
-        if (settingsCharacteristic && networkSettingsCharacteristic) await refreshDeviceSettings(false);
-    } catch (err) {
-        document.getElementById("deviceSettingsStatus").textContent = "Settings unavailable: " + err.message;
     }
 }, 3000);
 
