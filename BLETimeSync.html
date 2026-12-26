@@ -21,11 +21,12 @@
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
-<p>Controls v2026.12.26.5 - Flamingo Love + Independent Wi-Fi Time / Weather</p>
+<p>Controls v2026.12.26.6 - Natural Flamingo Love + Colourful Rain</p>
 <p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
    <a href="#matrixBorderSettings">Clock border</a> |
    <a href="#matrixTimerSettings">Timer / Flash</a> |
-   <a href="#networkSettings">Board Wi-Fi Time / Weather</a></p>
+   <a href="#networkSettings">Board Wi-Fi Time / Weather</a> |
+   <a href="#flamingoSettings">Flamingo Rain</a></p>
 <p>Connect once, then use any control below. Every setting normally reached via touch can be set here.</p>
 <button id="connectBtn">Connect to Clock</button>
 
@@ -67,6 +68,19 @@
     <p>Flamingo Love: two birds approach from opposite sides for 3 seconds, then
        meet and hold a heart pose for 6 seconds. The 9-second animation repeats.
        Swipe left from the timer to open it; tap or swipe right/up to return.</p>
+</section>
+
+<section>
+    <h3 id="flamingoSettings">Flamingo Love / Natural Rain</h3>
+    <p>20% larger flamingos walk with alternating planted feet and lifted steps.
+       Their chests meet and their curved necks form the heart: 3 seconds walking,
+       then a 6-second hold. Soft colourful raindrops fall into the water with
+       splash ripples, behind the birds. Rain is off initially and is independent
+       of Matrix rain; your choice stays active until changed or the board restarts.</p>
+    <div class="grid">
+        <button class="ctrl" data-cmd="FLAMINGORAIN:1" disabled>Flamingo Rain On</button>
+        <button class="ctrl" data-cmd="FLAMINGORAIN:0" disabled>Flamingo Rain Off</button>
+    </div>
 </section>
 
 <section>
