@@ -14,14 +14,31 @@
     button:disabled { background:#555; color:#aaa; }
     .grid { display:flex; flex-wrap:wrap; gap:6px; }
     input[type=text], input[type=number] { font-size:16px; padding:8px; border-radius:6px; border:1px solid #444; background:#222; color:#eee; width:100%; box-sizing:border-box; margin:6px 0; }
+    select { font-size:16px; padding:8px; border-radius:6px; border:1px solid #444; background:#222; color:#eee; width:100%; margin:6px 0; }
     #status { margin-top:20px; font-size:14px; white-space:pre-wrap; text-align:left; max-width:420px; margin-left:auto; margin-right:auto; }
     #connectBtn { font-size:18px; padding:14px 24px; }
 </style>
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
+<p>Controls v2026.12.26.3 - Rainbow Rain + Clock Borders</p>
+<p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
+   <a href="#matrixBorderSettings">Clock border</a></p>
 <p>Connect once, then use any control below. Every setting normally reached via touch can be set here.</p>
 <button id="connectBtn">Connect to Clock</button>
+
+<section>
+    <h3 id="matrixRainSettings">Matrix Rain Colour / Effect</h3>
+    <p>Works in both Matrix rain modes. Connect, select a Matrix view, then choose
+       animated Rainbow Rain or a solid colour. Setting a colour turns rainbow off.</p>
+    <div class="grid">
+        <button class="ctrl" data-cmd="MATRIXRAIN:RAINBOW" disabled>Rainbow Rain</button>
+        <button class="ctrl" data-cmd="MATRIXRAIN:SOLID" disabled>Solid Rain</button>
+    </div>
+    <label for="matrixRainColor">Solid rain colour</label>
+    <input type="color" id="matrixRainColor" value="#00ff00">
+    <button id="setMatrixRainColorBtn" disabled>Set Rain Colour</button>
+</section>
 
 <section>
     <h3>Time</h3>
@@ -59,11 +76,9 @@
     <br><label for="matrixColor">Digit colour</label>
     <input type="color" id="matrixColor" value="#00ffff">
     <button id="setMatrixColorBtn" disabled>Set Colour</button>
-    <br><label for="matrixRainColor">Matrix rain colour (both rain modes)</label>
-    <input type="color" id="matrixRainColor" value="#00ff00">
-    <button id="setMatrixRainColorBtn" disabled>Set Rain Colour</button>
-    <p>Position keeps the entire panel on screen. Colour also applies to its border
-       and temperature text. Rain colour is independent of digit colour.
+    <p>Position keeps the entire panel on screen. Digit colour also applies to the
+       temperature text and to the border until a custom border colour is set.
+       Rain colour is independent of digit colour.
        These settings last until the clock restarts.
        Choose Standard mode for direct viewing or Mirror mode for a reflection.</p>
     <h3>Local Outdoor Temperature</h3>
@@ -77,6 +92,26 @@
     <button id="startWeatherBtn" disabled>Enable Local Weather</button>
     <button id="stopWeatherBtn" disabled>Stop Weather</button>
     <p id="weatherStatus">Weather sharing is off.</p>
+</section>
+
+<section>
+    <h3 id="matrixBorderSettings">Digital Clock Border</h3>
+    <label for="matrixBorderColor">Border colour (independent of digits)</label>
+    <input type="color" id="matrixBorderColor" value="#00ffff">
+    <br><label for="matrixBorderThickness">Thickness (1-6 pixels)</label>
+    <input type="number" id="matrixBorderThickness" min="1" max="6" step="1" value="1">
+    <label for="matrixBorderStyle">Style</label>
+    <select id="matrixBorderStyle">
+        <option value="NONE">None</option>
+        <option value="ROUNDED" selected>Rounded</option>
+        <option value="SOLID">Square / Solid</option>
+        <option value="DASHED">Dashed</option>
+        <option value="DOUBLE">Double</option>
+    </select>
+    <button id="setMatrixBorderBtn" disabled>Apply Border</button>
+    <button class="ctrl" data-cmd="MATRIXBORDERCOLOR:MATCH" disabled>Match Digit Colour</button>
+    <p>Changes only the Matrix digital clock panel. Double uses two thinner strokes
+       with a 2-pixel gap. Border settings reset when the board restarts.</p>
 </section>
 
 <section>
@@ -382,6 +417,26 @@ document.getElementById("setMatrixRainColorBtn").addEventListener("click", async
     try {
         await sendControl("MATRIXRAINCOLOR:" +
             document.getElementById("matrixRainColor").value.slice(1));
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+document.getElementById("setMatrixBorderBtn").addEventListener("click", async () => {
+    try {
+        const color = document.getElementById("matrixBorderColor").value;
+        const thickness = Number(document.getElementById("matrixBorderThickness").value);
+        const style = document.getElementById("matrixBorderStyle").value;
+        if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error("Choose a valid border colour.");
+        if (!Number.isInteger(thickness) || thickness < 1 || thickness > 6) {
+            throw new Error("Border thickness must be a whole number from 1 to 6.");
+        }
+        if (!["NONE", "ROUNDED", "SOLID", "DASHED", "DOUBLE"].includes(style)) {
+            throw new Error("Choose a supported border style.");
+        }
+        await sendControl("MATRIXBORDERCOLOR:" + color.slice(1));
+        await sendControl("MATRIXBORDERTHICK:" + thickness);
+        await sendControl("MATRIXBORDERSTYLE:" + style);
     } catch (err) {
         log("Error: " + err.message);
     }
