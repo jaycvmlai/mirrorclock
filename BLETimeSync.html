@@ -21,10 +21,11 @@
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
-<p>Controls v2026.12.26.4 - Matrix Timer + Rainbow Rain + Clock Borders</p>
+<p>Controls v2026.12.26.5 - Flamingo Love + Independent Wi-Fi Time / Weather</p>
 <p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
    <a href="#matrixBorderSettings">Clock border</a> |
-   <a href="#matrixTimerSettings">Timer / Flash</a></p>
+   <a href="#matrixTimerSettings">Timer / Flash</a> |
+   <a href="#networkSettings">Board Wi-Fi Time / Weather</a></p>
 <p>Connect once, then use any control below. Every setting normally reached via touch can be set here.</p>
 <button id="connectBtn">Connect to Clock</button>
 
@@ -58,16 +59,20 @@
         <button class="ctrl" data-cmd="VIEW:MATRIX" disabled>Matrix Rain (full screen)</button>
         <button class="ctrl" data-cmd="VIEW:MATRIXCLOCK" disabled>Matrix Digital Clock</button>
         <button class="ctrl timerControl" data-cmd="VIEW:MATRIXTIMER" disabled>Matrix Stopwatch / Timer</button>
+        <button class="ctrl" data-cmd="VIEW:FLAMINGOS" disabled>Flamingo Love (3s walk + 6s heart)</button>
     </div>
     <p>Matrix Rain requires updated clock firmware. It is generated on the clock
        and does not need Wi-Fi or an SD card.
        Swipe left from a video to open it, or tap the clock screen to return.</p>
+    <p>Flamingo Love: two birds approach from opposite sides for 3 seconds, then
+       meet and hold a heart pose for 6 seconds. The 9-second animation repeats.
+       Swipe left from the timer to open it; tap or swipe right/up to return.</p>
 </section>
 
 <section>
     <h3>Matrix Digital Clock</h3>
-    <p>Neon HH:MM::SS:::s over rain. HH:MM::SS stays steady; only the extra trailing
-       digit counts 0-9 every second (one step per 100 ms).
+    <p>Neon HH:MM::SS:ss over rain. HH:MM::SS stays steady; the trailing two
+       sub-second digits show centiseconds (00-99) at half the main digit size.
        Swipe left from plain rain to open it;
        tap or swipe right/up to return to the analog clock.</p>
     <label for="matrixX">Horizontal position (0 = left, 100 = right)</label>
@@ -90,7 +95,9 @@
        The phone fetches outdoor temperature now and every 2 minutes, then sends
        Celsius to the clock over Bluetooth. It is not the phone's sensor temperature.
        Keep this HTTPS page open in foreground, with Internet and Bluetooth connected.
-       Mobile browsers may pause updates in the background.</p>
+       Mobile browsers can pause updates when locked. For independent updates,
+       use Board Wi-Fi Time / Weather below: the board fetches over its own Wi-Fi
+       and the phone can then be locked or disconnected.</p>
     <button id="startWeatherBtn" disabled>Enable Local Weather</button>
     <button id="stopWeatherBtn" disabled>Stop Weather</button>
     <p id="weatherStatus">Weather sharing is off.</p>
@@ -119,7 +126,8 @@
 <section>
     <h3 id="matrixTimerSettings">Matrix Stopwatch / Target Timer</h3>
     <p>A separate rain view with the same position, digit colour, borders, solid/rainbow
-       rain and large temperature details. Swipe left from the digital clock to open it.
+       rain and large temperature details. It also uses HH:MM::SS:ss with half-size
+       sub-second digits. Swipe left from the digital clock to open it.
        The timer continues if you switch views or disconnect Bluetooth, but resets on reboot.</p>
     <label for="matrixTimerMode">Display</label>
     <select id="matrixTimerMode">
@@ -222,6 +230,26 @@
 </section>
 
 <section>
+    <h3 id="networkSettings">Board Wi-Fi Time / Weather</h3>
+    <p>First save an Internet-connected Wi-Fi network above. Then connect Bluetooth
+       and set the phone time zone, or configure location + weather once. The board
+       uses NTP for time and HTTPS Open-Meteo weather every 2 minutes; the phone may
+       then be locked, disconnected, or turned off.</p>
+    <p>Configure Weather requests phone location permission once and saves approximate
+       coordinates (rounded to two decimal places) on the board. The board sends
+       those coordinates to Open-Meteo while weather is enabled. No exact location
+       is stored. Reconfigure if the board moves. Settings survive board restarts.</p>
+    <button id="setNetworkTimezoneBtn" class="networkControl" disabled>Set Phone Time Zone / Enable NTP Time</button>
+    <button id="setBoardWeatherBtn" class="networkControl" disabled>Configure Location + Enable Board Weather</button>
+    <button id="stopBoardWeatherBtn" class="networkControl" disabled>Stop Board Weather</button>
+    <p id="networkStatus">Connect to read board network status.</p>
+    <p>Time-zone setting uses the phone's current UTC offset. Set it again when the
+       time zone or daylight-saving offset changes. Weather requests run on the
+       board without blocking touch/animation. A lost Wi-Fi link or weather error
+       is reported here, and old temperature readings become stale.</p>
+</section>
+
+<section>
     <h3>Holocube 2 SD Card</h3>
     <p>Run the video server on your computer and connect the clock to Wi-Fi on the same
        network. Save the video once, then play it from the SD card without the server or
@@ -250,6 +278,7 @@ const TIME_CHAR_UUID    = "12345678-1234-5678-1234-56789abc0002";
 const CONTROL_CHAR_UUID = "12345678-1234-5678-1234-56789abc0003";
 const SD_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0004";
 const TIMER_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0005";
+const NETWORK_STATUS_CHAR_UUID = "12345678-1234-5678-1234-56789abc0006";
 
 const THEME_NAMES = ["Classic Silver","Cyber Cyan","Gold/Amber","Emerald Green","Neon Purple",
                       "Crimson Red","Sunset Orange","Deep Ocean","Rose Quartz","Stealth Mono",
@@ -266,6 +295,7 @@ let timeCharacteristic = null;
 let controlCharacteristic = null;
 let sdStatusCharacteristic = null;
 let timerStatusCharacteristic = null;
+let networkStatusCharacteristic = null;
 
 // Web Bluetooth rejects overlapping GATT operations, so run them one at a time.
 let gattQueue = Promise.resolve();
@@ -333,6 +363,7 @@ connectBtn.addEventListener("click", async () => {
         log("Connected! All controls are now active.");
         document.querySelectorAll("button").forEach(b => b.disabled = false);
         document.querySelectorAll(".timerControl").forEach(b => b.disabled = !timerStatusCharacteristic);
+        document.querySelectorAll(".networkControl").forEach(b => b.disabled = !networkStatusCharacteristic);
         document.getElementById("stopWeatherBtn").disabled = !weatherTimer;
         document.getElementById("checkSdBtn").disabled = !sdStatusCharacteristic;
         document.getElementById("saveSdBtn").disabled = !sdStatusCharacteristic;
@@ -419,6 +450,14 @@ async function updateWeather() {
 
 document.getElementById("startWeatherBtn").addEventListener("click", async () => {
     if (weatherTimer) return;
+    if (networkStatusCharacteristic) {
+        try {
+            await sendControl("NETWEATHER:0");
+        } catch (err) {
+            log("Could not switch from board weather: " + err.message);
+            return;
+        }
+    }
     ++weatherGeneration;
     weatherTimer = setInterval(updateWeather, WEATHER_INTERVAL_MS);
     document.getElementById("startWeatherBtn").disabled = true;
@@ -524,6 +563,48 @@ document.getElementById("setMatrixFlashBtn").addEventListener("click", async () 
     }
 });
 
+document.getElementById("setNetworkTimezoneBtn").addEventListener("click", async () => {
+    try {
+        await sendControl("TZOFFSET:" + (-new Date().getTimezoneOffset() * 60));
+        if (networkStatusCharacteristic) await refreshNetworkStatus();
+    } catch (err) {
+        log("Time-zone setup failed: " + err.message);
+    }
+});
+
+document.getElementById("setBoardWeatherBtn").addEventListener("click", async () => {
+    try {
+        const position = await phonePosition();
+        const latitude = position.coords.latitude;
+        const longitude = position.coords.longitude;
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+            latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+            throw new Error("Phone returned an invalid location.");
+        }
+        await sendControl("TZOFFSET:" + (-new Date().getTimezoneOffset() * 60));
+        await sendControl("WEATHERLOC:" + latitude.toFixed(2) + "," + longitude.toFixed(2));
+        await sendControl("NETWEATHER:1");
+        ++weatherGeneration;
+        if (weatherTimer) clearInterval(weatherTimer);
+        weatherTimer = null;
+        document.getElementById("startWeatherBtn").disabled = false;
+        document.getElementById("stopWeatherBtn").disabled = true;
+        weatherStatusEl.textContent = "Browser weather is off; the board now fetches weather independently.";
+        if (networkStatusCharacteristic) await refreshNetworkStatus();
+    } catch (err) {
+        log("Board weather setup failed: " + err.message);
+    }
+});
+
+document.getElementById("stopBoardWeatherBtn").addEventListener("click", async () => {
+    try {
+        await sendControl("NETWEATHER:0");
+        if (networkStatusCharacteristic) await refreshNetworkStatus();
+    } catch (err) {
+        log("Could not stop board weather: " + err.message);
+    }
+});
+
 async function syncTime() {
     const now = new Date();
     const payload = new Uint8Array([
@@ -554,6 +635,18 @@ async function connectGatt() {
         timerStatusCharacteristic = null;
         document.getElementById("timerStatus").textContent = "Timer controls require updated firmware: " + err.message;
     }
+    try {
+        networkStatusCharacteristic = await service.getCharacteristic(NETWORK_STATUS_CHAR_UUID);
+        await refreshNetworkStatus();
+    } catch (err) {
+        networkStatusCharacteristic = null;
+        document.getElementById("networkStatus").textContent = "Board network controls require updated firmware: " + err.message;
+    }
+}
+
+async function refreshNetworkStatus() {
+    const value = await queueGatt(() => networkStatusCharacteristic.readValue());
+    document.getElementById("networkStatus").textContent = new TextDecoder().decode(value);
 }
 
 async function refreshTimerStatus() {
@@ -655,6 +748,11 @@ setInterval(async () => {
         if (timerStatusCharacteristic) await refreshTimerStatus();
     } catch (err) {
         document.getElementById("timerStatus").textContent = "Timer status unavailable: " + err.message;
+    }
+    try {
+        if (networkStatusCharacteristic) await refreshNetworkStatus();
+    } catch (err) {
+        document.getElementById("networkStatus").textContent = "Network status unavailable: " + err.message;
     }
 }, 3000);
 
