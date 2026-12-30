@@ -97,8 +97,10 @@
     <input type="range" id="tessSize" min="10" max="100" value="70">
     <br><label for="tessSpeed">Animation speed (0 = paused, 100 = fastest)</label>
     <input type="range" id="tessSpeed" min="0" max="100" value="40">
-    <br><label for="tessColor">Colour</label>
+    <br>    <label for="tessColor">External cube colour</label>
     <input type="color" id="tessColor" value="#00ffff">
+    <br><label for="tessInnerColor">Internal cube colour</label>
+    <input type="color" id="tessInnerColor" value="#ff00ff">
     <label for="tessAnim">Animation type</label>
     <select id="tessAnim">
         <option value="HYPER" selected>Hyper rotation (4D)</option>
@@ -622,7 +624,8 @@ document.getElementById("setTesseractBtn").addEventListener("click", async () =>
         const commands = [
             "TESSSIZE:" + readWholeNumber("tessSize", "Tesseract size", 10, 100),
             "TESSSPEED:" + readWholeNumber("tessSpeed", "Animation speed", 0, 100),
-            "TESSCOLOR:" + readColour("tessColor", "tesseract colour"),
+            "TESSCOLOR:" + readColour("tessColor", "external cube colour"),
+            "TESSINNERCOLOR:" + readColour("tessInnerColor", "internal cube colour"),
             "TESSANIM:" + readChoice("tessAnim", "animation type",
                 ["HYPER", "SPIN3D", "INSIDEOUT", "TUMBLE", "PULSE"])
         ];
