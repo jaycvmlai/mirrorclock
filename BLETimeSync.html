@@ -21,12 +21,13 @@
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
-<p>Controls v2026.12.26.6 - Natural Flamingo Love + Colourful Rain</p>
+<p>Controls v2026.12.30.1 - Tesseract + Digital Clock</p>
 <p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
    <a href="#matrixBorderSettings">Clock border</a> |
    <a href="#matrixTimerSettings">Timer / Flash</a> |
    <a href="#networkSettings">Board Wi-Fi Time / Weather</a> |
-   <a href="#flamingoSettings">Flamingo Rain</a></p>
+   <a href="#flamingoSettings">Flamingo Rain</a> |
+   <a href="#tesseractSettings">Tesseract</a></p>
 <p>Connect once, then use any control below. Every setting normally reached via touch can be set here.</p>
 <button id="connectBtn">Connect to Clock</button>
 
@@ -61,6 +62,7 @@
         <button class="ctrl" data-cmd="VIEW:MATRIXCLOCK" disabled>Matrix Digital Clock</button>
         <button class="ctrl timerControl" data-cmd="VIEW:MATRIXTIMER" disabled>Matrix Stopwatch / Timer</button>
         <button class="ctrl" data-cmd="VIEW:FLAMINGOS" disabled>Flamingo Love (3s walk + 6s heart)</button>
+        <button class="ctrl" data-cmd="VIEW:TESSERACT" disabled>Tesseract + Digital Clock</button>
     </div>
     <p>Matrix Rain requires updated clock firmware. It is generated on the clock
        and does not need Wi-Fi or an SD card.
@@ -81,6 +83,61 @@
         <button class="ctrl" data-cmd="FLAMINGORAIN:1" disabled>Flamingo Rain On</button>
         <button class="ctrl" data-cmd="FLAMINGORAIN:0" disabled>Flamingo Rain Off</button>
     </div>
+</section>
+
+<section>
+    <h3 id="tesseractSettings">Tesseract + Digital Clock</h3>
+    <p>An animated 4D hypercube with the HH:MM::SS:ss digital clock on top.
+       Swipe left from Flamingo Love to open it; tap or swipe right/up to return to the analog clock.
+       Settings reset when the board restarts.</p>
+    <button class="ctrl" data-cmd="VIEW:TESSERACT" disabled>Show Tesseract Page</button>
+
+    <h4>Tesseract</h4>
+    <label for="tessSize">Size (10-100%)</label>
+    <input type="range" id="tessSize" min="10" max="100" value="70">
+    <br><label for="tessSpeed">Animation speed (0 = paused, 100 = fastest)</label>
+    <input type="range" id="tessSpeed" min="0" max="100" value="40">
+    <br><label for="tessColor">Colour</label>
+    <input type="color" id="tessColor" value="#00ffff">
+    <label for="tessAnim">Animation type</label>
+    <select id="tessAnim">
+        <option value="HYPER" selected>Hyper rotation (4D)</option>
+        <option value="SPIN3D">3D spin</option>
+        <option value="INSIDEOUT">Inside-out turn</option>
+        <option value="TUMBLE">Tumble (all planes)</option>
+        <option value="PULSE">Pulse + rotate</option>
+    </select>
+    <button id="setTesseractBtn" disabled>Apply Tesseract</button>
+
+    <h4>Digital Clock on this page</h4>
+    <label for="tessClockX">Horizontal position (0 = left, 100 = right)</label>
+    <input type="range" id="tessClockX" min="0" max="100" value="50">
+    <br><label for="tessClockY">Vertical position (0 = top, 100 = bottom)</label>
+    <input type="range" id="tessClockY" min="0" max="100" value="85">
+    <br><label for="tessClockSize">Clock size (40-150%)</label>
+    <input type="range" id="tessClockSize" min="40" max="150" value="60">
+    <br><label for="tessClockColor">Clock colour</label>
+    <input type="color" id="tessClockColor" value="#ffe000">
+    <label for="tessClockDesign">Digit design</label>
+    <select id="tessClockDesign">
+        <option value="SEGMENT" selected>Segments with faint unlit ghost</option>
+        <option value="SOLID">Solid segments</option>
+        <option value="OUTLINE">Outline segments</option>
+        <option value="THIN">Thin segments</option>
+    </select>
+    <label for="tessClockBorder">Border style</label>
+    <select id="tessClockBorder">
+        <option value="NONE">None</option>
+        <option value="ROUNDED" selected>Rounded</option>
+        <option value="SOLID">Square / Solid</option>
+        <option value="DASHED">Dashed</option>
+        <option value="DOUBLE">Double</option>
+    </select>
+    <label for="tessClockBorderThickness">Border thickness (1-6 pixels)</label>
+    <input type="number" id="tessClockBorderThickness" min="1" max="6" step="1" value="1">
+    <button id="setTesseractClockBtn" disabled>Apply Clock</button>
+    <p>The clock is drawn over the tesseract; move it aside or shrink it to see the whole cube.
+       The border uses the clock colour. Mirror / Standard mode applies to this page too.</p>
 </section>
 
 <section>
@@ -534,6 +591,61 @@ document.getElementById("setMatrixBorderBtn").addEventListener("click", async ()
         await sendControl("MATRIXBORDERCOLOR:" + color.slice(1));
         await sendControl("MATRIXBORDERTHICK:" + thickness);
         await sendControl("MATRIXBORDERSTYLE:" + style);
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+function readWholeNumber(id, label, minimum, maximum) {
+    const text = document.getElementById(id).value;
+    const value = Number(text);
+    if (text.trim() === "" || !Number.isInteger(value) || value < minimum || value > maximum) {
+        throw new Error(label + " must be a whole number from " + minimum + " to " + maximum + ".");
+    }
+    return value;
+}
+
+function readChoice(id, label, allowed) {
+    const value = document.getElementById(id).value;
+    if (!allowed.includes(value)) throw new Error("Choose a supported " + label + ".");
+    return value;
+}
+
+function readColour(id, label) {
+    const color = document.getElementById(id).value;
+    if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error("Choose a valid " + label + ".");
+    return color.slice(1);
+}
+
+document.getElementById("setTesseractBtn").addEventListener("click", async () => {
+    try {
+        const commands = [
+            "TESSSIZE:" + readWholeNumber("tessSize", "Tesseract size", 10, 100),
+            "TESSSPEED:" + readWholeNumber("tessSpeed", "Animation speed", 0, 100),
+            "TESSCOLOR:" + readColour("tessColor", "tesseract colour"),
+            "TESSANIM:" + readChoice("tessAnim", "animation type",
+                ["HYPER", "SPIN3D", "INSIDEOUT", "TUMBLE", "PULSE"])
+        ];
+        for (const command of commands) await sendControl(command);
+    } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+document.getElementById("setTesseractClockBtn").addEventListener("click", async () => {
+    try {
+        const commands = [
+            "TESSCLOCKPOS:" + readWholeNumber("tessClockX", "Horizontal position", 0, 100) + "," +
+                readWholeNumber("tessClockY", "Vertical position", 0, 100),
+            "TESSCLOCKSIZE:" + readWholeNumber("tessClockSize", "Clock size", 40, 150),
+            "TESSCLOCKCOLOR:" + readColour("tessClockColor", "clock colour"),
+            "TESSCLOCKDESIGN:" + readChoice("tessClockDesign", "digit design",
+                ["SEGMENT", "SOLID", "OUTLINE", "THIN"]),
+            "TESSCLOCKBORDER:" + readChoice("tessClockBorder", "border style",
+                ["NONE", "ROUNDED", "SOLID", "DASHED", "DOUBLE"]),
+            "TESSCLOCKBORDERTHICK:" + readWholeNumber("tessClockBorderThickness", "Border thickness", 1, 6)
+        ];
+        for (const command of commands) await sendControl(command);
     } catch (err) {
         log("Error: " + err.message);
     }
