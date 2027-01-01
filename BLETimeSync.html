@@ -21,13 +21,14 @@
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
-<p>Controls v2026.12.30.1 - Tesseract + Digital Clock</p>
+<p>Controls v2027.01.01.1 - Share me image / Dancing</p>
 <p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
    <a href="#matrixBorderSettings">Clock border</a> |
    <a href="#matrixTimerSettings">Timer / Flash</a> |
    <a href="#networkSettings">Board Wi-Fi Time / Weather</a> |
    <a href="#flamingoSettings">Flamingo Rain</a> |
-   <a href="#tesseractSettings">Tesseract</a></p>
+   <a href="#tesseractSettings">Tesseract</a> |
+   <a href="#danceSettings">Share me image / Dance</a></p>
 <p>Connect once, then use any control below. Every setting normally reached via touch can be set here.</p>
 <button id="connectBtn">Connect to Clock</button>
 
@@ -140,6 +141,23 @@
     <button id="setTesseractClockBtn" disabled>Apply Clock</button>
     <p>The clock is drawn over the tesseract; move it aside or shrink it to see the whole cube.
        The border uses the clock colour. Mirror / Standard mode applies to this page too.</p>
+</section>
+
+<section>
+    <h3 id="danceSettings">Share me image / Dance</h3>
+    <button class="ctrl" data-cmd="VIEW:DANCE" disabled>Show Dance Page</button>
+    <button class="ctrl" data-cmd="DANCE:PREV" disabled>&lt; Prev</button>
+    <button class="ctrl" data-cmd="DANCE:NEXT" disabled>Next &gt;</button>
+    <p>Pick a picture (photo, drawing, face), send it to the clock, and it dances in 8 styles:
+       Bounce, Sway, Twist, Disco, Wave, Hip-hop, Jump spin and a Stick dancer that uses your picture
+       as its head. On the clock, swipe left/right on the dance page for Next/Prev.</p>
+    <input type="file" id="danceFile" accept="image/*">
+    <canvas id="dancePreview" width="120" height="90"></canvas>
+    <button id="sendDanceBtn" disabled>Send Image to Clock</button>
+    <button class="ctrl" data-cmd="DANCEIMG:CLEAR" disabled>Use Demo Image</button>
+    <p id="danceStatus">No image chosen.</p>
+    <p>The image is kept in memory only and is forgotten when the clock restarts.
+       Dancing is a stylised animation of your picture, not pose-tracked video.</p>
 </section>
 
 <section>
@@ -650,6 +668,83 @@ document.getElementById("setTesseractClockBtn").addEventListener("click", async 
         ];
         for (const command of commands) await sendControl(command);
     } catch (err) {
+        log("Error: " + err.message);
+    }
+});
+
+// RGBA pixels -> big-endian RGB565 (the clock's framebuffer layout).
+function rgbaToRgb565(rgba) {
+    const bytes = new Uint8Array((rgba.length / 4) * 2);
+    for (let i = 0, o = 0; i < rgba.length; i += 4, o += 2) {
+        const value = ((rgba[i] & 0xF8) << 8) | ((rgba[i + 1] & 0xFC) << 3) | (rgba[i + 2] >> 3);
+        bytes[o] = value >> 8;
+        bytes[o + 1] = value & 0xFF;
+    }
+    return bytes;
+}
+
+// Packet layout: 0x01, offset (uint32 LE), payload.
+function buildDanceChunks(bytes, payloadSize) {
+    const chunks = [];
+    for (let offset = 0; offset < bytes.length; offset += payloadSize) {
+        const part = bytes.subarray(offset, offset + payloadSize);
+        const packet = new Uint8Array(5 + part.length);
+        packet[0] = 1;
+        packet[1] = offset & 0xFF;
+        packet[2] = (offset >> 8) & 0xFF;
+        packet[3] = (offset >> 16) & 0xFF;
+        packet[4] = (offset >>> 24) & 0xFF;
+        packet.set(part, 5);
+        chunks.push(packet);
+    }
+    return chunks;
+}
+
+let danceImage = null;
+const DANCE_MAX_W = 240, DANCE_MAX_H = 320;
+
+document.getElementById("danceFile").addEventListener("change", async (event) => {
+    const statusLine = document.getElementById("danceStatus");
+    try {
+        const file = event.target.files && event.target.files[0];
+        if (!file) return;
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(DANCE_MAX_W / bitmap.width, DANCE_MAX_H / bitmap.height, 1);
+        const width = Math.max(16, Math.round(bitmap.width * scale));
+        const height = Math.max(16, Math.round(bitmap.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        danceImage = { width, height, rgba: ctx.getImageData(0, 0, width, height).data };
+        const preview = document.getElementById("dancePreview");
+        preview.width = width;
+        preview.height = height;
+        preview.getContext("2d").drawImage(canvas, 0, 0);
+        statusLine.textContent = "Ready: " + width + "x" + height + ". Press Send Image to Clock.";
+    } catch (err) {
+        danceImage = null;
+        statusLine.textContent = "Error: could not read image: " + err.message;
+    }
+});
+
+document.getElementById("sendDanceBtn").addEventListener("click", async () => {
+    const statusLine = document.getElementById("danceStatus");
+    try {
+        if (!danceImage) throw new Error("Choose an image first.");
+        const bytes = rgbaToRgb565(danceImage.rgba);
+        const chunks = buildDanceChunks(bytes, 200);
+        await sendControl("DANCEIMG:" + danceImage.width + "," + danceImage.height);
+        for (let i = 0; i < chunks.length; i++) {
+            await queueGatt(() => controlCharacteristic.writeValue(chunks[i]));
+            if (i % 10 === 0 || i === chunks.length - 1) {
+                statusLine.textContent = "Sending " + Math.round(((i + 1) / chunks.length) * 100) + "%";
+            }
+        }
+        statusLine.textContent = "Image sent. The clock now shows the dance page.";
+    } catch (err) {
+        statusLine.textContent = "Error: " + err.message;
         log("Error: " + err.message);
     }
 });
