@@ -21,7 +21,7 @@
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
-<p>Controls v2027.01.01.2 - Share me image / SD slots</p>
+<p>Controls v2027.01.01.3 - Share me image / size</p>
 <p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
    <a href="#matrixBorderSettings">Clock border</a> |
    <a href="#matrixTimerSettings">Timer / Flash</a> |
@@ -148,10 +148,13 @@
     <button class="ctrl" data-cmd="VIEW:DANCE" disabled>Show Dance Page</button>
     <button class="ctrl" data-cmd="DANCE:PREV" disabled>&lt; Prev</button>
     <button class="ctrl" data-cmd="DANCE:NEXT" disabled>Next &gt;</button>
-    <button class="ctrl" data-cmd="DANCE:8" disabled>Steady View</button>
-    <p>Pick a picture (photo, drawing, face), send it to the clock, and it dances in 8 styles:
-       Bounce, Sway, Twist, Disco, Wave, Hip-hop, Jump spin and a Stick dancer that uses your picture
-       as its head. A 9th Steady view shows the picture motionless. On the clock, swipe left/right on the dance page for Next/Prev.</p>
+    <button class="ctrl" data-cmd="DANCE:7" disabled>Steady View</button>
+    <p>Pick a picture (photo, drawing, face), send it to the clock, and it dances in 7 styles:
+       Bounce, Sway, Twist, Disco, Wave, Hip-hop and Jump spin. An 8th Steady view shows the picture
+       motionless. Only your picture is drawn. On the clock, swipe left/right on the dance page for Next/Prev.</p>
+    <label for="danceSize">Picture size (20-150 %)</label>
+    <input type="number" id="danceSize" min="20" max="150" step="1" value="80">
+    <button id="setDanceSizeBtn" disabled>Apply Size</button>
     <input type="file" id="danceFile" accept="image/*">
     <canvas id="dancePreview" width="120" height="180" style="max-width:120px;max-height:180px"></canvas>
     <label for="danceSlot">Save to SD slot (1-6)</label>
@@ -760,6 +763,14 @@ document.getElementById("sendDanceBtn").addEventListener("click", async () => {
         statusLine.textContent = "Image sent. The clock now shows the dance page.";
     } catch (err) {
         statusLine.textContent = "Error: " + err.message;
+        log("Error: " + err.message);
+    }
+});
+
+document.getElementById("setDanceSizeBtn").addEventListener("click", async () => {
+    try {
+        await sendControl("DANCESIZE:" + readWholeNumber("danceSize", "Picture size", 20, 150));
+    } catch (err) {
         log("Error: " + err.message);
     }
 });
