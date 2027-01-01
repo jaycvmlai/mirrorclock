@@ -21,7 +21,7 @@
 </head>
 <body>
 <h2>Mirror Clock Bluetooth Control</h2>
-<p>Controls v2027.01.01.1 - Share me image / Dancing</p>
+<p>Controls v2027.01.01.2 - Share me image / SD slots</p>
 <p><a href="#matrixRainSettings">Rain colour / Rainbow</a> |
    <a href="#matrixBorderSettings">Clock border</a> |
    <a href="#matrixTimerSettings">Timer / Flash</a> |
@@ -153,11 +153,21 @@
        Bounce, Sway, Twist, Disco, Wave, Hip-hop, Jump spin and a Stick dancer that uses your picture
        as its head. A 9th Steady view shows the picture motionless. On the clock, swipe left/right on the dance page for Next/Prev.</p>
     <input type="file" id="danceFile" accept="image/*">
-    <canvas id="dancePreview" width="120" height="90"></canvas>
+    <canvas id="dancePreview" width="120" height="180" style="max-width:120px;max-height:180px"></canvas>
+    <label for="danceSlot">Save to SD slot (1-6)</label>
+    <input type="number" id="danceSlot" min="1" max="6" step="1" value="1">
     <button id="sendDanceBtn" disabled>Send Image to Clock</button>
     <button class="ctrl" data-cmd="DANCEIMG:CLEAR" disabled>Use Demo Image</button>
+    <h4>Saved images (SD card)</h4>
+    <button class="ctrl" data-cmd="DANCEIMG:LOAD:1" disabled>Load 1</button>
+    <button class="ctrl" data-cmd="DANCEIMG:LOAD:2" disabled>Load 2</button>
+    <button class="ctrl" data-cmd="DANCEIMG:LOAD:3" disabled>Load 3</button>
+    <button class="ctrl" data-cmd="DANCEIMG:LOAD:4" disabled>Load 4</button>
+    <button class="ctrl" data-cmd="DANCEIMG:LOAD:5" disabled>Load 5</button>
+    <button class="ctrl" data-cmd="DANCEIMG:LOAD:6" disabled>Load 6</button>
     <p id="danceStatus">No image chosen.</p>
-    <p>The image is kept in memory only and is forgotten when the clock restarts.
+    <p>Sent images (400x600) are saved on the SD card in the chosen slot, so they survive a restart
+       and can be loaded any time with the Load buttons (needs an SD card in the clock).
        Dancing is a stylised animation of your picture, not pose-tracked video.</p>
 </section>
 
@@ -702,7 +712,7 @@ function buildDanceChunks(bytes, payloadSize) {
 }
 
 let danceImage = null;
-const DANCE_MAX_W = 240, DANCE_MAX_H = 320;
+const DANCE_MAX_W = 400, DANCE_MAX_H = 600;
 
 document.getElementById("danceFile").addEventListener("change", async (event) => {
     const statusLine = document.getElementById("danceStatus");
@@ -710,20 +720,23 @@ document.getElementById("danceFile").addEventListener("change", async (event) =>
         const file = event.target.files && event.target.files[0];
         if (!file) return;
         const bitmap = await createImageBitmap(file);
-        const scale = Math.min(DANCE_MAX_W / bitmap.width, DANCE_MAX_H / bitmap.height, 1);
-        const width = Math.max(16, Math.round(bitmap.width * scale));
-        const height = Math.max(16, Math.round(bitmap.height * scale));
+        const width = DANCE_MAX_W, height = DANCE_MAX_H;
         const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext("2d");
-        ctx.drawImage(bitmap, 0, 0, width, height);
+        // Fit the whole picture inside 400x600 on a black background.
+        const scale = Math.min(width / bitmap.width, height / bitmap.height);
+        const drawW = Math.round(bitmap.width * scale), drawH = Math.round(bitmap.height * scale);
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(bitmap, Math.round((width - drawW) / 2), Math.round((height - drawH) / 2), drawW, drawH);
         danceImage = { width, height, rgba: ctx.getImageData(0, 0, width, height).data };
         const preview = document.getElementById("dancePreview");
         preview.width = width;
         preview.height = height;
         preview.getContext("2d").drawImage(canvas, 0, 0);
-        statusLine.textContent = "Ready: " + width + "x" + height + ". Press Send Image to Clock.";
+        statusLine.textContent = "Ready: " + width + "x" + height + ". Choose a slot and press Send Image to Clock.";
     } catch (err) {
         danceImage = null;
         statusLine.textContent = "Error: could not read image: " + err.message;
@@ -734,9 +747,10 @@ document.getElementById("sendDanceBtn").addEventListener("click", async () => {
     const statusLine = document.getElementById("danceStatus");
     try {
         if (!danceImage) throw new Error("Choose an image first.");
+        const slot = readWholeNumber("danceSlot", "Save slot", 1, 6);
         const bytes = rgbaToRgb565(danceImage.rgba);
         const chunks = buildDanceChunks(bytes, 200);
-        await sendControl("DANCEIMG:" + danceImage.width + "," + danceImage.height);
+        await sendControl("DANCEIMG:" + danceImage.width + "," + danceImage.height + "," + slot);
         for (let i = 0; i < chunks.length; i++) {
             await queueGatt(() => controlCharacteristic.writeValue(chunks[i]));
             if (i % 10 === 0 || i === chunks.length - 1) {
